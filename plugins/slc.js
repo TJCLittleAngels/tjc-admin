@@ -130,8 +130,8 @@ export class SlcPlugin extends PluginBase {
         if (job.task === "翻譯/詩頌") {
           const timeSlot = String(job.timeSlot ?? "").trim();
 
-          // 如果是「三」或「四」，改為「詩頌」
-          if (timeSlot === "三" || timeSlot === "四") {
+          // 如果是「二」、「三」或「四」，改為「詩頌」
+          if (["二", "三", "四"].includes(timeSlot)) {
             job.task = "詩頌";
           }
           // 如果是「六上」或「六下」，改為「翻譯」
