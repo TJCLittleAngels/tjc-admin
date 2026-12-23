@@ -24,112 +24,6 @@ function getSpiritualEventMetaPathByUI(eventKey = getSelectedSpiritualEventKey()
   return `line/schedule/${plugin.namespace}/spiritual/events/${eventKey}/meta`;
 }
 
-function getStorageObjectPathByUI(file) {
-  const uploadType = document.getElementById("uploadTypeSelect").value;
-  const ts = Date.now();
-  const safeExt = (file?.name?.split(".").pop() || "jpg").toLowerCase();
-
-  if (uploadType === "schedule") {
-    const yyyymm = document.getElementById("imageMonthSelect").value;
-    return `public/schedule/${yyyymm}/${yyyymm}-${ts}.${safeExt}`;
-  }
-  return `public/class/${uploadType}/${uploadType}-${ts}.${safeExt}`;
-}
-
-async function resolveUploadTargets(file) {
-  const uploadType = document.getElementById("uploadTypeSelect").value;
-  let objectPath;
-  let dbPath;
-  let payloadToWrite;
-
-  if (uploadType === "evangelistic") {
-    const eventKey = getSelectedSpiritualEventKey();
-    if (!eventKey) {
-      showToast("請先選擇活動代號。", "error");
-      return null;
-    }
-    objectPath = getEvangelisticStoragePath(file);
-    dbPath = getEvangelisticDbPath();
-    payloadToWrite = { url: null };
-  } else {
-    objectPath = getStorageObjectPathByUI(file);
-    if (!objectPath) {
-      showToast("請先選好上傳類型與年月/班級！", "error");
-      return null;
-    }
-
-    dbPath = getCurrentImagePathByUI();
-    if (!dbPath) {
-      showToast("無法取得 DB 路徑，請確認上傳類型與年月/班級。", "error");
-      return null;
-    }
-  }
-
-  return {
-    uploadType,
-    objectPath,
-    dbPath,
-    payloadToWrite,
-  };
-}
-
-async function uploadFileAndWriteDB(file, { clearImageInput = false, clearPdfInput = false } = {}) {
-  const target = await resolveUploadTargets(file);
-  if (!target) return;
-
-  try {
-    showToast("開始上傳檔案...", "info");
-
-    const storageRef = storage.ref(target.objectPath);
-    const metadata = { contentType: file.type || "image/jpeg" };
-    const task = storageRef.put(file, metadata);
-
-    task.on(
-      "state_changed",
-      () => {},
-      (err) => {
-        showToast("上傳失敗：" + err.message, "error");
-      },
-      async () => {
-        const downloadURL = await task.snapshot.ref.getDownloadURL();
-
-        if (target.uploadType === "evangelistic") {
-          target.payloadToWrite.url = downloadURL;
-          await database.ref(target.dbPath).set(target.payloadToWrite);
-          const metaPath = getSpiritualEventMetaPathByUI();
-          if (metaPath) {
-            await database.ref(`${metaPath}/imageUrl`).set(downloadURL);
-          }
-        } else {
-          await database.ref(target.dbPath).set(downloadURL);
-        }
-
-        showToast("上傳完成！已寫回圖片網址。", "success");
-        if (clearImageInput) document.getElementById("imageFileInput").value = "";
-        if (clearPdfInput) document.getElementById("pdfFileInput").value = "";
-        loadCurrentImageFromDB();
-      }
-    );
-  } catch (e) {
-    showToast("上傳失敗：" + e.message, "error");
-  }
-}
-
-async function uploadSelectedFileAndWriteDB() {
-  const fileInput = document.getElementById("imageFileInput");
-  const file = fileInput?.files?.[0];
-  if (!file) {
-    showToast("請先選擇一張圖片檔！", "error");
-    return;
-  }
-  if (!String(file.type || "").startsWith("image/")) {
-    showToast("圖片上傳只接受圖片檔案。", "error");
-    return;
-  }
-
-  await uploadFileAndWriteDB(file, { clearImageInput: true });
-}
-
 function getPdfPreviewOptions() {
   const pageNumber = Math.max(
     1,
@@ -233,27 +127,6 @@ async function previewPdfAsImage() {
     showToast("PDF 預覽完成", "success");
   } catch (e) {
     showToast("PDF 預覽失敗：" + e.message, "error");
-  }
-}
-
-async function uploadPdfAsImageAndWriteDB() {
-  const file = document.getElementById("pdfFileInput")?.files?.[0];
-  if (!file) {
-    showToast("請先選擇 PDF 檔案！", "error");
-    return;
-  }
-
-  try {
-    showToast("PDF 轉圖中...", "info");
-    const options = getPdfPreviewOptions();
-    const result = await convertPdfToImageFile(file, options);
-    renderPdfPreview(
-      result.previewUrl,
-      `✅ 第 ${options.pageNumber} 頁 / 共 ${result.pageCount} 頁，格式：${options.format.toUpperCase()}`,
-    );
-    await uploadFileAndWriteDB(result.imageFile, { clearPdfInput: true });
-  } catch (e) {
-    showToast("PDF 上傳失敗：" + e.message, "error");
   }
 }
 
@@ -372,16 +245,8 @@ document
   .addEventListener("click", loadCurrentImageFromDB);
 
 document
-  .getElementById("uploadFileToStorageBtn")
-  .addEventListener("click", uploadSelectedFileAndWriteDB);
-
-document
   .getElementById("previewPdfBtn")
   .addEventListener("click", previewPdfAsImage);
-
-document
-  .getElementById("uploadPdfToStorageBtn")
-  .addEventListener("click", uploadPdfAsImageAndWriteDB);
 
 document.getElementById("uploadTypeSelect").addEventListener("change", () => {
   document.getElementById("currentImageContainer").style.display = "none";
@@ -398,19 +263,7 @@ document.getElementById("spiritualEventSelect").addEventListener("change", () =>
   loadCurrentImageFromDB();
 });
 
-document.getElementById("imageFileInput").addEventListener("change", () => {
-  const pdfInput = document.getElementById("pdfFileInput");
-  if (document.getElementById("imageFileInput").files?.length) {
-    pdfInput.value = "";
-    document.getElementById("pdfPreviewContainer").style.display = "none";
-  }
-});
-
 document.getElementById("pdfFileInput").addEventListener("change", () => {
-  const imageInput = document.getElementById("imageFileInput");
-  if (document.getElementById("pdfFileInput").files?.length) {
-    imageInput.value = "";
-  }
   document.getElementById("pdfPreviewContainer").style.display = "none";
 });
 
